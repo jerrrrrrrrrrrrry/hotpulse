@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="page-title">📚 历史报告</h1>
+
+{% if not reports %}
+<div class="empty-state">
+    <p class="empty-icon">📭</p>
+    <p class="empty-text">暂无历史报告</p>
+</div>
+{% else %}
+
+{% set ns = namespace(current_date='') %}
+{% for r in reports %}
+    {% if r.date != ns.current_date %}
+        {% if ns.current_date != '' %}
+        </div>
+        {% endif %}
+        {% set ns.current_date = r.date %}
+        <h2 class="date-header">📅 {{ r.date }}</h2>
+        <div class="history-group">
+    {% endif %}
+    <div class="history-row">
+        <span class="history-time">🕐 {{ r.time|replace("-", ":") }}</span>
+        <a href="/history/{{ r.date }}/{{ r.time }}" class="btn-view">查看报告</a>
+    </div>
+{% endfor %}
+</div>
+
+{% endif %}
+{% endblock %}

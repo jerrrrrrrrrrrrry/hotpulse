@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block content %}
+<div id="weekly-app">
+<h1 class="page-title">📰 每周周报</h1>
+
+<div class="action-bar">
+    <select class="model-select" id="weekly-model-select"></select>
+    <button class="btn-fetch" onclick="generateDigest()" id="btn-generate">📝 生成周报</button>
+</div>
+
+<div id="digest-content" style="display:none">
+    <div class="summary-card" style="margin-bottom: 24px;">
+        <div class="summary-card-title">📰 本周分析报告</div>
+        <div class="summary-card-body" id="digest-body"></div>
+        <div class="summary-card-meta" id="digest-meta"></div>
+    </div>
+</div>
+
+{% if digests %}
+<h2 class="page-title" style="font-size: 1.1rem; margin-top: 32px;">📚 历史周报</h2>
+{% for d in digests %}
+<div class="card" style="margin-bottom: 16px; padding-left: 16px;">
+    <div class="card-header">
+        <span class="badge badge-github_releases">{{ d.week }}</span>
+        {% if d.data.model_id %}
+        <span class="badge badge-lang">{{ d.data.model_id }}</span>
+        {% endif %}
+    </div>
+    <div class="card-summary" style="-webkit-line-clamp: 5;">
+        {{ d.data.content[:500] if d.data.content else '无内容' }}
+    </div>
+    <button class="btn-expand" onclick="this.nextElementSibling.style.display = this.nextElementSibling.style.display === 'none' ? 'block' : 'none'; this.textContent = this.nextElementSibling.style.display === 'none' ? '📄 展开完整内容' : '📄 收起'">📄 展开完整内容</button>
+    <div class="release-notes-panel" style="display: none; white-space: pre-wrap;">{{ d.data.content }}</div>
+</div>
+{% endfor %}
+{% else %}
+<div class="empty-state" id="empty-hint">
+    <p class="empty-icon">📭</p>
+    <p class="empty-text">暂无周报，点击上方按钮生成</p>
+</div>
+{% endif %}
+</div>
+
+<script>
+var MODELS = [];
+(function() {
+    fetch('/api/models')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            MODELS = data.models || [];
+            var sel = document.getElementById('weekly-model-select');
+            MODELS.forEach(function(m) {
+                var opt = document.createElement('option');
+                opt.value = m.id;
+                opt.textContent = m.name;
+                sel.appendChild(opt);
+            });
+        });
+})();
+
+function generateDigest() {
+    var sel = document.getElementById('weekly-model-select');
+    var modelId = sel ? sel.value : '';
+    var btn = document.getElementById('btn-generate');
+    btn.disabled = true;
+    btn.textContent = '⏳ 生成中...';
+
+    fetch('/api/weekly-digest?model_id=' + encodeURIComponent(modelId))
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.error) {
+                alert(data.error);
+                btn.disabled = false;
+                btn.textContent = '📝 生成周报';
+                return;
+            }
+            var contentDiv = document.getElementById('digest-content');
+            var bodyDiv = document.getElementById('digest-body');
+            var metaDiv = document.getElementById('digest-meta');
+            var emptyDiv = document.getElementById('empty-hint');
+            bodyDiv.textContent = data.content || '';
+            metaDiv.textContent = '模型: ' + (data.model_id || '') + ' | 周次: ' + (data.week || '');
+            contentDiv.style.display = 'block';
+            if (emptyDiv) emptyDiv.style.display = 'none';
+            btn.disabled = false;
+            btn.textContent = '📝 重新生成';
+        })
+        .catch(function(err) {
+            alert('生成失败: ' + err);
+            btn.disabled = false;
+            btn.textContent = '📝 生成周报';
+        });
+}
+</script>
+{% endblock %}

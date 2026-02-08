@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HotPulse — 热点脉搏</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-inner">
+            <a href="/" class="nav-logo">🔥 HotPulse</a>
+            <div class="nav-links">
+                <a href="/">首页</a>
+                <a href="/history">历史报告</a>
+                <a href="/weekly">周报</a>
+                <a href="/relationships">关系图</a>
+            </div>
+        </div>
+    </nav>
+    <main class="container">
+        {% block content %}{% endblock %}
+    </main>
+    <footer class="footer">
+        <p>HotPulse — 热点信息聚合系统</p>
+    </footer>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

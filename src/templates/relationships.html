@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block content %}
+<div id="rel-app">
+<h1 class="page-title">🔗 仓库关系图</h1>
+
+<div class="action-bar">
+    <button class="btn-fetch" onclick="saveRelationships()" id="btn-save" disabled>💾 保存修改</button>
+    <button class="btn-translate" onclick="addRelation()">➕ 新增关系</button>
+</div>
+
+<h2 class="section-title">📦 仓库列表</h2>
+<div class="cards-grid" id="repos-grid">
+    <div class="empty-section" id="repos-empty">加载中...</div>
+</div>
+
+<h2 class="section-title" style="margin-top: 32px;">🔗 关系列表</h2>
+<div id="relations-list">
+    <div class="empty-section" id="relations-empty">加载中...</div>
+</div>
+</div>
+
+<script>
+var graphData = null;
+var modified = false;
+
+function loadGraph() {
+    fetch('/api/relationships')
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            graphData = data;
+            renderRepos();
+            renderRelations();
+        })
+        .catch(function(err) {
+            document.getElementById('repos-empty').textContent = '加载失败: ' + err;
+        });
+}
+
+function renderRepos() {
+    var grid = document.getElementById('repos-grid');
+    var repos = graphData.repos || {};
+    var keys = Object.keys(repos);
+    if (!keys.length) {
+        grid.innerHTML = '<div class="empty-section">暂无仓库数据，首次抓取后将自动生成</div>';
+        return;
+    }
+    var html = '';
+    keys.forEach(function(key) {
+        var r = repos[key];
+        html += '<div class="card" style="padding-left:16px">' +
+            '<div class="card-header"><span class="badge badge-github_releases">' + key + '</span>' +
+            '<span class="badge badge-lang">' + (r.category || '') + '</span></div>' +
+            '<h3 class="card-title"><a href="https://github.com/' + (r.full_name || '') + '" target="_blank">' + (r.full_name || key) + '</a></h3>' +
+            '<p class="card-summary">' + (r.description || '') + '</p></div>';
+    });
+    grid.innerHTML = html;
+}
+
+function renderRelations() {
+    var container = document.getElementById('relations-list');
+    var relations = graphData.relations || [];
+    if (!relations.length) {
+        container.innerHTML = '<div class="empty-section">暂无关系数据</div>';
+        return;
+    }
+    var html = '';
+    relations.forEach(function(rel, idx) {
+        var locked = rel.user_locked ? '🔒' : '🔓';
+        var typeColors = {depends_on: '#dc2626', ecosystem: '#2563eb', competitive: '#d97706', community: '#16a34a'};
+        var color = typeColors[rel.type] || '#6b7280';
+        html += '<div class="card" style="padding-left:16px; margin-bottom:8px; border-left: 3px solid ' + color + '">' +
+            '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px">' +
+            '<div><strong>' + (rel.from || '') + '</strong> → <strong>' + (rel.to || '') + '</strong>' +
+            ' <span class="badge" style="background:' + color + '">' + (rel.type || '') + '</span>' +
+            ' <span class="badge badge-stars">strength: ' + (rel.strength || '') + '</span></div>' +
+            '<div style="display:flex; gap:8px; align-items:center">' +
+            '<button class="btn-translate" onclick="toggleLock(' + idx + ')">' + locked + '</button>' +
+            '<button class="btn-translate" onclick="removeRelation(' + idx + ')">🗑️</button>' +
+            '</div></div>' +
+            '<p class="card-summary" style="margin-top:4px">' + (rel.reason || '') + '</p></div>';
+    });
+    container.innerHTML = html;
+}
+
+function toggleLock(idx) {
+    if (!graphData || !graphData.relations[idx]) return;
+    graphData.relations[idx].user_locked = !graphData.relations[idx].user_locked;
+    modified = true;
+    document.getElementById('btn-save').disabled = false;
+    renderRelations();
+}
+
+function removeRelation(idx) {
+    if (!graphData) return;
+    if (!confirm('确定删除这条关系？')) return;
+    graphData.relations.splice(idx, 1);
+    modified = true;
+    document.getElementById('btn-save').disabled = false;
+    renderRelations();
+}
+
+function addRelation() {
+    if (!graphData) return;
+    var from = prompt('From (short name):');
+    var to = prompt('To (short name):');
+    var type = prompt('Type (depends_on/ecosystem/competitive/community):') || 'ecosystem';
+    var strength = parseFloat(prompt('Strength (0-1):') || '0.5');
+    var reason = prompt('Reason:') || '';
+    if (!from || !to) return;
+    graphData.relations.push({from: from, to: to, type: type, strength: strength, reason: reason, user_locked: true});
+    modified = true;
+    document.getElementById('btn-save').disabled = false;
+    renderRelations();
+}
+
+function saveRelationships() {
+    if (!graphData) return;
+    var btn = document.getElementById('btn-save');
+    btn.disabled = true;
+    btn.textContent = '⏳ 保存中...';
+    fetch('/api/relationships', {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(graphData)
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+        if (data.ok) {
+            btn.textContent = '✅ 已保存';
+            modified = false;
+            setTimeout(function() { btn.textContent = '💾 保存修改'; }, 2000);
+        } else {
+            btn.textContent = '❌ 保存失败';
+            btn.disabled = false;
+        }
+    })
+    .catch(function(err) {
+        btn.textContent = '❌ 失败';
+        btn.disabled = false;
+    });
+}
+
+loadGraph();
+</script>
+{% endblock %}

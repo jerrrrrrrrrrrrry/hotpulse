@@ -1,0 +1,659 @@
+{% extends "base.html" %}
+
+{% set source_names = {
+    "github_releases": "🆕 版本更新",
+    "github_trending_daily": "📊 今日热门",
+    "github_trending_weekly": "📊 本周热门",
+    "github_trending_monthly": "📊 本月热门",
+    "hackernews": "🔥 Hacker News",
+    "reddit": "💬 Reddit",
+    "web_search": "🔍 搜索资讯"
+} %}
+
+{% set source_icons = {
+    "github_releases": "🆕",
+    "github_trending_daily": "📊",
+    "github_trending_weekly": "📊",
+    "github_trending_monthly": "📊",
+    "hackernews": "🔥",
+    "reddit": "💬",
+    "web_search": "🔍"
+} %}
+
+{% block content %}
+<div id="app" v-cloak>
+    <div class="action-bar">
+        <form method="post" action="/fetch" class="fetch-form">
+            <button type="submit" class="btn-fetch">🚀 立即抓取</button>
+        </form>
+        {% if viewing_date %}
+        <div class="viewing-hint">
+            正在查看: {{ viewing_date }} {{ viewing_time|replace("-", ":") }} 的报告
+            <a href="/">← 返回最新</a>
+        </div>
+        {% endif %}
+        {% if report %}
+        <select class="model-select" v-model="summaryModel">
+            <option v-for="m in models" :value="m.id" v-text="m.name"></option>
+        </select>
+        <button class="btn-fetch" style="background:#667eea" @click="generateSummary" :disabled="loading.summary">
+            <span v-if="loading.summary">⏳ 生成中...</span>
+            <span v-else>📝 生成概述</span>
+        </button>
+        <div class="filters">
+            {% for result in report.results %}
+            <label class="filter-cb">
+                <input type="checkbox" data-source="{{ result.source }}" checked @change="filterSource">
+                {{ source_icons.get(result.source, "📄") }} {{ source_names.get(result.source, result.source)|replace("📊 ", "")|replace("🆕 ", "")|replace("🔥 ", "")|replace("💬 ", "")|replace("🔍 ", "") }}
+            </label>
+            {% endfor %}
+            <input type="text" v-model="searchQuery" @input="filterSearch" placeholder="搜索标题..." class="search-input">
+        </div>
+        {% endif %}
+    </div>
+
+    {% if not report %}
+    <div class="empty-state">
+        <p class="empty-icon">📡</p>
+        <p class="empty-text">暂无数据，点击「立即抓取」开始</p>
+    </div>
+    {% else %}
+
+    <div class="summary-card" v-if="fetchSummary">
+        <div class="summary-card-title">📋 本次抓取概述</div>
+        <div class="summary-card-body" v-text="fetchSummary"></div>
+        <div class="summary-card-meta" v-if="fetchSummaryModel">
+            模型: ${ fetchSummaryModel } | 生成时间: ${ fetchSummaryTs }
+        </div>
+    </div>
+
+    {% if report.analyses %}
+    <section class="source-section">
+        <h2 class="section-title">🧠 历史专家分析</h2>
+        <div class="cards-grid">
+            {% for analysis in report.analyses %}
+            <div class="card" style="padding-left:16px;">
+                <div class="card-header">
+                    <span class="badge badge-github_releases">分析 #{{ loop.index }}</span>
+                    <span class="badge badge-lang">{{ analysis.get("model_id", "") }}</span>
+                </div>
+                <p class="card-summary">{{ analysis.get("timestamp", "") }}</p>
+                <button class="btn-expand" @click="openSavedAnalysis({{ loop.index0 }})">查看分析内容</button>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    <div class="page-layout">
+        <nav class="side-nav" id="sideNav">
+            <div class="side-nav-title">分类导航</div>
+            {% for result in report.results %}
+            <a class="side-nav-item" href="#section-{{ result.source }}" data-source="{{ result.source }}">
+                <span class="side-nav-icon">{{ source_icons.get(result.source, "📄") }}</span>
+                <span class="side-nav-label">{{ source_names.get(result.source, result.source)|replace("📊 ", "")|replace("🆕 ", "")|replace("🔥 ", "")|replace("💬 ", "")|replace("🔍 ", "") }}</span>
+                <span class="side-nav-count">{{ result.items|length if not result.error else "!" }}</span>
+            </a>
+            {% endfor %}
+        </nav>
+
+        <div class="main-content">
+            {% for result in report.results %}
+            <section class="source-section" id="section-{{ result.source }}" data-source="{{ result.source }}">
+                <h2 class="section-title">{{ source_names.get(result.source, result.source) }}</h2>
+
+                {% if result.error %}
+                <div class="error-msg">⚠️ 抓取失败: {{ result.error }}</div>
+                {% elif not result.items %}
+                <div class="empty-section">暂无数据</div>
+                {% else %}
+                <div class="cards-grid">
+                    {% for item in result.items %}
+                    {% set card_id = result.source ~ "-" ~ loop.index0 %}
+                    {% set last_trans = namespace(title_zh="", summary_zh="", release_notes_zh="") %}
+                    {% for mid, tr in item.translations.items() %}
+                    {% set last_trans.title_zh = tr.get("title_zh", "") %}
+                    {% set last_trans.summary_zh = tr.get("summary_zh", "") %}
+                    {% set last_trans.release_notes_zh = tr.get("release_notes_zh", "") %}
+                    {% endfor %}
+                    <div class="card card-selectable" data-source="{{ result.source }}" data-index="{{ loop.index0 }}">
+                        <input type="checkbox" class="item-checkbox" :checked="isSelected('{{ result.source }}', {{ loop.index0 }})" @change="toggleSelect('{{ result.source }}', {{ loop.index0 }}, $event)">
+
+                        <div class="card-header">
+                            <span class="badge badge-{{ result.source }}">{{ result.source }}</span>
+                            {% if item.stars %}
+                            <span class="badge badge-stars">⭐ {{ item.stars }}</span>
+                            {% endif %}
+                            {% if item.score %}
+                            <span class="badge badge-score">🔺 {{ item.score }}</span>
+                            {% endif %}
+                            {% if item.language %}
+                            <span class="badge badge-lang">{{ item.language }}</span>
+                            {% endif %}
+                        </div>
+
+                        <h3 class="card-title" id="title-{{ card_id }}">
+                            {% if last_trans.title_zh %}
+                            <a href="{{ item.url }}" target="_blank" rel="noopener">{{ last_trans.title_zh }}</a>
+                            <span class="title-original">{{ item.title }}</span>
+                            {% elif item.title_zh %}
+                            <a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.title_zh }}</a>
+                            <span class="title-original">{{ item.title }}</span>
+                            {% else %}
+                            <a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.title }}</a>
+                            {% endif %}
+                        </h3>
+
+                        <p class="card-summary" id="summary-{{ card_id }}">
+                            {%- if last_trans.summary_zh -%}
+                                {{ last_trans.summary_zh }}
+                            {%- elif item.summary_zh -%}
+                                {{ item.summary_zh }}
+                            {%- elif item.summary -%}
+                                {{ item.summary[:200] }}
+                            {%- endif -%}
+                        </p>
+
+                        {% if item.release_notes %}
+                        <button class="btn-expand" @click="toggleNotes('{{ card_id }}')">
+                            <span v-if="expandedNotes['{{ card_id }}']">📄 收起日志</span>
+                            <span v-else>📄 展开完整日志</span>
+                        </button>
+                        <div class="release-notes-panel" v-show="expandedNotes['{{ card_id }}']">
+                            <div v-if="releaseNotesZh['{{ card_id }}']">
+                                <div class="translation-model-badge" style="margin-bottom:6px">中文日志</div>
+                                <div v-html="renderMarkdown(releaseNotesZh['{{ card_id }}'])"></div>
+                            </div>
+                            <div class="translation-model-badge" style="margin:8px 0 6px">原始日志</div>
+                            <div v-html="renderMarkdown(rawReleaseNotes['{{ card_id }}'])"></div>
+                        </div>
+                        {% endif %}
+
+                        <div class="ai-comments" id="comments-{{ card_id }}">
+                            {% for mid, comment in item.ai_comments.items() %}
+                            {% if comment %}
+                            <div class="ai-comment-item">
+                                <span class="comment-model-badge">{{ mid }}</span>
+                                {{ comment }}
+                            </div>
+                            {% endif %}
+                            {% endfor %}
+                            {% if not item.ai_comments and item.ai_comment %}
+                            <div class="ai-comment-item">🤖 {{ item.ai_comment }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="translations-section" id="translations-{{ card_id }}">
+                            {% if item.translations|length > 1 %}
+                            <button class="translations-toggle" @click="toggleTranslations($event)">📜 显示 {{ item.translations|length }} 条翻译记录</button>
+                            <div class="translations-history" style="display:none">
+                                {% for mid, tr in item.translations.items() %}
+                                <div class="translation-item">
+                                    <span class="translation-model-badge">{{ mid }}</span>
+                                    {{ tr.get("title_zh", "") }}
+                                    {% if tr.get("summary_zh", "") %} — {{ tr.get("summary_zh", "") }}{% endif %}
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+
+                        {% for dive_mid, dive_text in item.deep_dives.items() %}
+                        <div class="deep-dive-panel">
+                            <span class="comment-model-badge">{{ dive_mid }}</span>
+                            {{ dive_text }}
+                        </div>
+                        {% endfor %}
+                        <div class="deep-dive-panel" v-if="deepDiveResults['{{ card_id }}']" v-show="expandedDives['{{ card_id }}']" v-text="deepDiveResults['{{ card_id }}']"></div>
+
+                        <div class="model-actions">
+                            <select class="model-select" id="model-{{ card_id }}">
+                                <option v-for="m in models" :value="m.id" v-text="m.name"></option>
+                            </select>
+                            <button class="btn-translate" @click="translateItem('{{ result.source }}', {{ loop.index0 }}, '{{ card_id }}', $event)">🌐 翻译</button>
+                            <button class="btn-comment" @click="commentItem('{{ result.source }}', {{ loop.index0 }}, '{{ card_id }}', $event)">🤖 评论</button>
+                            <button class="btn-expand" @click="deepDive('{{ result.source }}', {{ loop.index0 }}, '{{ card_id }}', $event)">🔍 深入了解</button>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </section>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="floating-toolbar" v-if="selectedItems.length > 0">
+        <span class="selected-count">已选 ${ selectedItems.length } 项</span>
+        <select class="model-select-dark" v-model="analyzeModel">
+            <option v-for="m in models" :value="m.id" v-text="m.name"></option>
+        </select>
+        <button class="btn-analyze" @click="analyzeSelected" :disabled="loading.analyze">
+            <span v-if="loading.analyze">⏳ 分析中...</span>
+            <span v-else>🧠 专家分析</span>
+        </button>
+        <button class="btn-expand" style="color:#fff; border-color:#555" @click="selectAll">全选</button>
+        <button class="btn-expand" style="color:#fff; border-color:#555" @click="clearSelection">清空</button>
+    </div>
+
+    <div class="modal-overlay" v-if="showModal" @click.self="showModal = false">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>🧠 专家分析结果</h3>
+                <button class="modal-close" @click="showModal = false">&times;</button>
+            </div>
+            <div style="line-height:1.7; font-size:0.9rem" v-html="renderMarkdown(modalContent)"></div>
+        </div>
+    </div>
+
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>[v-cloak]{display:none}</style>
+<script>
+var JSON_PATH = "{{ json_path|default('', true) }}";
+var INITIAL_SUMMARY = "{{ report.fetch_summary|default('', true)|e if report else '' }}";
+var INITIAL_SUMMARY_MODEL = "{{ report.fetch_summary_model|default('', true)|e if report else '' }}";
+var INITIAL_SUMMARY_TS = "{{ report.fetch_summary_ts|default('', true)|e if report else '' }}";
+var INITIAL_ANALYSES = {{ report.analyses|default([], true)|tojson if report else '[]' }};
+var RAW_RELEASE_NOTES = {};
+var INITIAL_RELEASE_NOTES_ZH = {};
+var INITIAL_DEEP_DIVE_CACHE = {};
+{% if report %}
+{% for result in report.results %}
+{% for item in result.items %}
+{% set card_id = result.source ~ "-" ~ loop.index0 %}
+RAW_RELEASE_NOTES["{{ card_id }}"] = {{ item.release_notes|default('', true)|tojson }};
+{% set tr_ns = namespace(release_notes_zh="") %}
+{% for mid, tr in item.translations.items() %}
+{% set tr_ns.release_notes_zh = tr.get("release_notes_zh", "") %}
+{% endfor %}
+INITIAL_RELEASE_NOTES_ZH["{{ card_id }}"] = {{ tr_ns.release_notes_zh|default('', true)|tojson }};
+INITIAL_DEEP_DIVE_CACHE["{{ card_id }}"] = {{ item.deep_dives|default({}, true)|tojson }};
+{% endfor %}
+{% endfor %}
+{% endif %}
+
+Vue.createApp({
+    delimiters: ['${', '}'],
+    data: function() {
+        return {
+            models: [],
+            selectedItems: [],
+            showModal: false,
+            modalContent: '',
+            fetchSummary: INITIAL_SUMMARY,
+            fetchSummaryModel: INITIAL_SUMMARY_MODEL,
+            fetchSummaryTs: INITIAL_SUMMARY_TS,
+            savedAnalyses: INITIAL_ANALYSES,
+            summaryModel: '',
+            analyzeModel: '',
+            loading: { summary: false, analyze: false },
+            expandedNotes: {},
+            expandedDives: {},
+            deepDiveResults: {},
+            deepDiveCache: INITIAL_DEEP_DIVE_CACHE,
+            rawReleaseNotes: RAW_RELEASE_NOTES,
+            releaseNotesZh: INITIAL_RELEASE_NOTES_ZH,
+            searchQuery: ''
+        };
+    },
+    mounted: function() {
+        var self = this;
+        fetch('/api/models')
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                self.models = data.models || [];
+                if (self.models.length > 0) {
+                    self.summaryModel = self.models[0].id;
+                    self.analyzeModel = self.models[0].id;
+                }
+            })
+            .catch(function(err) {
+                console.error('Load models failed:', err);
+            });
+        this.initSideNav();
+    },
+    methods: {
+        renderMarkdown: function(text) {
+            var src = text || '';
+            if (typeof marked !== 'undefined') {
+                return marked.parse(src);
+            }
+            return src.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+        },
+        keyOf: function(source, index) {
+            return source + ':' + index;
+        },
+        toggleSelect: function(source, index, event) {
+            var key = this.keyOf(source, index);
+            var existing = this.selectedItems.findIndex(function(item) { return item.key === key; });
+            if (event.target.checked) {
+                if (existing < 0) {
+                    this.selectedItems.push({ source: source, index: index, key: key });
+                }
+            } else if (existing >= 0) {
+                this.selectedItems.splice(existing, 1);
+            }
+        },
+        isSelected: function(source, index) {
+            var key = this.keyOf(source, index);
+            return this.selectedItems.some(function(item) { return item.key === key; });
+        },
+        selectAll: function() {
+            var self = this;
+            self.selectedItems = [];
+            document.querySelectorAll('.card-selectable').forEach(function(card) {
+                var section = card.closest('.source-section');
+                if (!section || section.style.display === 'none' || card.style.display === 'none') {
+                    return;
+                }
+                var source = card.getAttribute('data-source') || '';
+                var index = Number(card.getAttribute('data-index') || '-1');
+                if (!source || index < 0) {
+                    return;
+                }
+                var checkbox = card.querySelector('.item-checkbox');
+                if (checkbox) {
+                    checkbox.checked = true;
+                }
+                self.selectedItems.push({ source: source, index: index, key: self.keyOf(source, index) });
+            });
+        },
+        clearSelection: function() {
+            this.selectedItems = [];
+            document.querySelectorAll('.item-checkbox').forEach(function(cb) {
+                cb.checked = false;
+            });
+        },
+        generateSummary: function() {
+            var self = this;
+            self.loading.summary = true;
+            fetch('/api/fetch-summary', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ json_path: JSON_PATH, model_id: self.summaryModel })
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) {
+                    alert(data.error);
+                } else {
+                    self.fetchSummary = data.summary || '';
+                    self.fetchSummaryModel = data.model_id || '';
+                    self.fetchSummaryTs = data.timestamp || '';
+                }
+                self.loading.summary = false;
+            })
+            .catch(function(err) {
+                console.error('Generate summary failed:', err);
+                self.loading.summary = false;
+            });
+        },
+        analyzeSelected: function() {
+            var self = this;
+            if (!self.selectedItems.length) {
+                return;
+            }
+            self.loading.analyze = true;
+            var items = self.selectedItems.map(function(item) {
+                return { source: item.source, index: item.index };
+            });
+            fetch('/api/analyze', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ items: items, json_path: JSON_PATH, model_id: self.analyzeModel })
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) {
+                    alert(data.error);
+                } else {
+                    self.modalContent = data.analysis || '';
+                    self.savedAnalyses.push({
+                        items: items,
+                        model_id: self.analyzeModel,
+                        content: data.analysis || '',
+                        timestamp: new Date().toISOString()
+                    });
+                    self.showModal = true;
+                }
+                self.loading.analyze = false;
+            })
+            .catch(function(err) {
+                console.error('Analyze selected failed:', err);
+                self.loading.analyze = false;
+            });
+        },
+        openSavedAnalysis: function(index) {
+            var item = this.savedAnalyses[index];
+            if (!item) {
+                return;
+            }
+            this.modalContent = item.content || '';
+            this.showModal = true;
+        },
+        deepDive: function(source, index, cardId, event) {
+            var self = this;
+            var modelSelect = document.getElementById('model-' + cardId);
+            var modelId = modelSelect ? modelSelect.value : self.summaryModel;
+            var cached = self.deepDiveCache[cardId] && self.deepDiveCache[cardId][modelId];
+            if (cached) {
+                self.deepDiveResults[cardId] = cached;
+                self.expandedDives[cardId] = true;
+                return;
+            }
+            var btn = event.target.closest('button');
+            var origLabel = btn ? btn.textContent : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = '⏳ 分析中...';
+            }
+
+            fetch('/api/deep-dive', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ source: source, index: index, json_path: JSON_PATH, model_id: modelId })
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) {
+                    alert(data.error);
+                } else {
+                    self.deepDiveResults[cardId] = data.analysis || '';
+                    if (!self.deepDiveCache[cardId]) {
+                        self.deepDiveCache[cardId] = {};
+                    }
+                    self.deepDiveCache[cardId][modelId] = data.analysis || '';
+                    self.expandedDives[cardId] = true;
+                }
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = origLabel;
+                }
+            })
+            .catch(function(err) {
+                console.error('Deep dive failed:', err);
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = origLabel;
+                }
+            });
+        },
+        translateItem: function(source, index, cardId, event) {
+            var self = this;
+            var btn = event.target.closest('button');
+            var card = btn.closest('.card');
+            var select = card.querySelector('.model-select');
+            var modelId = select ? select.value : self.summaryModel;
+            btn.disabled = true;
+            var origLabel = btn.textContent;
+            btn.textContent = '⏳ 翻译中...';
+
+            fetch('/api/translate', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({source: source, index: index, json_path: JSON_PATH, model_id: modelId})
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) {
+                    btn.textContent = '❌ ' + data.error;
+                    btn.disabled = false;
+                    return;
+                }
+                var titleEl = document.getElementById('title-' + cardId);
+                if (titleEl) {
+                    var link = titleEl.querySelector('a');
+                    var href = link ? link.getAttribute('href') : '#';
+                    var origSpan = titleEl.querySelector('.title-original');
+                    var origTitle = origSpan ? origSpan.textContent : (link ? link.textContent : '');
+                    titleEl.innerHTML = '<a href="' + href + '" target="_blank" rel="noopener">' +
+                        (data.title_zh || origTitle) + '</a><span class="title-original">' + origTitle + '</span>';
+                }
+                if (data.summary_zh) {
+                    var summaryEl = document.getElementById('summary-' + cardId);
+                    if (summaryEl) {
+                        summaryEl.textContent = data.summary_zh;
+                    }
+                }
+                if (data.release_notes_zh) {
+                    self.releaseNotesZh[cardId] = data.release_notes_zh;
+                    self.expandedNotes[cardId] = true;
+                }
+                var transSection = document.getElementById('translations-' + cardId);
+                if (transSection) {
+                    var entry = document.createElement('div');
+                    entry.className = 'translation-item';
+                    entry.innerHTML = '<span class="translation-model-badge">' + (data.model_id || modelId) + '</span> ' +
+                        (data.title_zh || '') + (data.summary_zh ? ' — ' + data.summary_zh : '');
+                    transSection.appendChild(entry);
+                }
+                btn.textContent = origLabel;
+                btn.disabled = false;
+            })
+            .catch(function(err) {
+                console.error('Translate failed:', err);
+                btn.textContent = '❌ 失败';
+                setTimeout(function() {
+                    btn.textContent = origLabel;
+                    btn.disabled = false;
+                }, 2000);
+            });
+        },
+        commentItem: function(source, index, cardId, event) {
+            var btn = event.target.closest('button');
+            var card = btn.closest('.card');
+            var select = card.querySelector('.model-select');
+            var modelId = select ? select.value : this.summaryModel;
+            btn.disabled = true;
+            var origLabel = btn.textContent;
+            btn.textContent = '⏳ 评论中...';
+
+            fetch('/api/comment', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({source: source, index: index, json_path: JSON_PATH, model_id: modelId})
+            })
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) {
+                    btn.textContent = '❌ ' + data.error;
+                    btn.disabled = false;
+                    return;
+                }
+                var commentsEl = document.getElementById('comments-' + cardId);
+                if (commentsEl && data.comment) {
+                    var entry = document.createElement('div');
+                    entry.className = 'ai-comment-item';
+                    entry.innerHTML = '<span class="comment-model-badge">' + (data.model_id || modelId) + '</span> ' + data.comment;
+                    commentsEl.appendChild(entry);
+                }
+                btn.textContent = origLabel;
+                btn.disabled = false;
+            })
+            .catch(function(err) {
+                console.error('Comment failed:', err);
+                btn.textContent = '❌ 失败';
+                setTimeout(function() {
+                    btn.textContent = origLabel;
+                    btn.disabled = false;
+                }, 2000);
+            });
+        },
+        toggleNotes: function(cardId) {
+            this.expandedNotes[cardId] = !this.expandedNotes[cardId];
+        },
+        toggleTranslations: function(event) {
+            var btn = event.target.closest('button');
+            var history = btn ? btn.nextElementSibling : null;
+            if (history) {
+                var visible = history.style.display !== 'none';
+                history.style.display = visible ? 'none' : 'block';
+                btn.textContent = visible ? '📜 显示翻译记录' : '📜 隐藏翻译记录';
+            }
+        },
+        filterSource: function(event) {
+            var src = event.target.dataset.source;
+            var checked = event.target.checked;
+            document.querySelectorAll('.source-section[data-source="' + src + '"]').forEach(function(section) {
+                section.style.display = checked ? '' : 'none';
+            });
+        },
+        filterSearch: function() {
+            var q = this.searchQuery.toLowerCase();
+            document.querySelectorAll('.card-selectable').forEach(function(card) {
+                var title = card.querySelector('.card-title');
+                var text = title ? title.textContent.toLowerCase() : '';
+                card.style.display = text.includes(q) ? '' : 'none';
+            });
+        },
+        initSideNav: function() {
+            var navItems = document.querySelectorAll('.side-nav-item');
+            if (!navItems.length) {
+                return;
+            }
+            var sections = [];
+            navItems.forEach(function(item) {
+                var id = item.getAttribute('href').replace('#', '');
+                var el = document.getElementById(id);
+                if (el) {
+                    sections.push({ id: id, el: el, nav: item });
+                }
+            });
+            function updateActive() {
+                var scrollY = window.scrollY + 100;
+                var active = sections[0];
+                sections.forEach(function(section) {
+                    if (section.el.offsetTop <= scrollY) {
+                        active = section;
+                    }
+                });
+                navItems.forEach(function(item) {
+                    item.classList.remove('active');
+                });
+                if (active) {
+                    active.nav.classList.add('active');
+                }
+            }
+            window.addEventListener('scroll', updateActive);
+            updateActive();
+            navItems.forEach(function(item) {
+                item.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    var id = this.getAttribute('href').replace('#', '');
+                    var target = document.getElementById(id);
+                    if (target) {
+                        window.scrollTo({ top: target.offsetTop - 80, behavior: 'smooth' });
+                    }
+                });
+            });
+        }
+    }
+})
+.mount('#app');
+</script>
+{% endblock %}
