@@ -1,6 +1,7 @@
 """HotPulse 抓取引擎 — 协调适配器、AI 评论和报告生成"""
 import asyncio
 import logging
+import os
 from datetime import datetime, timezone
 
 import httpx
@@ -12,6 +13,11 @@ from src.models import FetchResult, HotItem, Report
 from src.reporter import Reporter
 
 logger = logging.getLogger(__name__)
+
+
+def _use_env_proxy() -> bool:
+    flag = os.getenv("HOTPULSE_TRUST_ENV", "false").strip().lower()
+    return flag in {"1", "true", "yes", "on"}
 
 
 class Engine:
@@ -35,14 +41,14 @@ class Engine:
         """执行一次完整的抓取流程。
 
         1. 并发调用所有启用的适配器
-        2. 为每个数据源的结果生成 AI 评论
+        2. 为每个数据源的结果生成 AI 翻译
         3. 保存报告（JSON + Markdown）
         4. 清理过期报告
         """
         now = datetime.now(timezone.utc)
         logger.info("开始抓取热点信息...")
 
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, trust_env=_use_env_proxy()) as client:
             adapters = get_enabled_adapters(self.config, client)
             if not adapters:
                 logger.warning("没有启用的数据源")
@@ -74,14 +80,6 @@ class Engine:
             else:
                 split_results.append(result)
         results = split_results
-
-        # AI 评论
-        for result in results:
-            if result.items and not result.error:
-                try:
-                    result.items = await self.commentator.comment_items(result.items)
-                except Exception as e:
-                    logger.warning(f"AI 评论失败 [{result.source}]: {e}")
 
         # AI 翻译（中文标题 + 中文摘要）
         for result in results:

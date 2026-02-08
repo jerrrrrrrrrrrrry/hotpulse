@@ -212,6 +212,13 @@ def create_app() -> FastAPI:
         # 调用 LLM 翻译
         await _commentator.translate_item(target_item, model_id=model_id)
 
+        translated = target_item.translations.get(mid, {}) if mid else {}
+        title_zh = translated.get("title_zh", target_item.title_zh)
+        summary_zh = translated.get("summary_zh", target_item.summary_zh)
+
+        if not title_zh:
+            return JSONResponse({"error": "翻译失败，请检查模型配置或网络环境"}, status_code=500)
+
         # 持久化到 JSON 文件
         try:
             json_file = Path(json_path)
@@ -220,12 +227,11 @@ def create_app() -> FastAPI:
         except Exception as e:
             logger.warning(f"翻译结果持久化失败: {e}")
 
-        translated = target_item.translations.get(mid, {}) if mid else {}
-
         return JSONResponse({
             "model_id": mid,
-            "title_zh": translated.get("title_zh", target_item.title_zh),
-            "summary_zh": translated.get("summary_zh", target_item.summary_zh),
+            "title_zh": title_zh,
+            "summary_zh": summary_zh,
+            "release_notes_zh": translated.get("release_notes_zh", ""),
         })
 
     @app.post("/api/comment")

@@ -198,12 +198,13 @@
                             {% endif %}
                         </div>
 
-                        {% for dive_mid, dive_text in item.deep_dives.items() %}
-                        <div class="deep-dive-panel">
-                            <span class="comment-model-badge">{{ dive_mid }}</span>
-                            {{ dive_text }}
-                        </div>
-                        {% endfor %}
+                    {% set deep_dive_map = item.deep_dives if item.deep_dives is defined else {} %}
+                    {% for dive_mid, dive_text in deep_dive_map.items() %}
+                    <div class="deep-dive-panel">
+                        <span class="comment-model-badge">{{ dive_mid }}</span>
+                        {{ dive_text }}
+                    </div>
+                    {% endfor %}
                         <div class="deep-dive-panel" v-if="deepDiveResults['{{ card_id }}']" v-show="expandedDives['{{ card_id }}']" v-text="deepDiveResults['{{ card_id }}']"></div>
 
                         <div class="model-actions">
@@ -272,7 +273,7 @@ RAW_RELEASE_NOTES["{{ card_id }}"] = {{ item.release_notes|default('', true)|toj
 {% set tr_ns.release_notes_zh = tr.get("release_notes_zh", "") %}
 {% endfor %}
 INITIAL_RELEASE_NOTES_ZH["{{ card_id }}"] = {{ tr_ns.release_notes_zh|default('', true)|tojson }};
-INITIAL_DEEP_DIVE_CACHE["{{ card_id }}"] = {{ item.deep_dives|default({}, true)|tojson }};
+INITIAL_DEEP_DIVE_CACHE["{{ card_id }}"] = {{ (item.deep_dives if item.deep_dives is defined else {})|tojson }};
 {% endfor %}
 {% endfor %}
 {% endif %}
