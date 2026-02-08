@@ -1,0 +1,180 @@
+# ============================================================
+# HotPulse 配置文件
+# ============================================================
+# 本文件控制 HotPulse 热点信息聚合系统的所有行为。
+# 修改后重启服务即可生效，无需改动任何代码。
+# ============================================================
+
+# ------------------------------------------------------------
+# 定时抓取设置
+# ------------------------------------------------------------
+schedule:
+  # 自动抓取的时间间隔（单位：分钟）
+  # 设为 60 表示每小时抓取一次，设为 0 表示禁用定时抓取（仅手动触发）
+  interval_minutes: 0
+
+# ------------------------------------------------------------
+# 数据源配置
+# 每个数据源都可以单独启用或禁用（enabled: true/false）
+# 你可以随时增减关键词、仓库、子版块等，重启后生效
+# ------------------------------------------------------------
+sources:
+
+  # === GitHub Trending ===
+  # 抓取 GitHub 每日/每周热门开源项目
+  github_trending:
+    enabled: true
+    # 关注的编程语言列表，留空 [] 表示不限语言
+    # 常见值: python, typescript, javascript, rust, go, java, cpp
+    languages: []
+    # 时间范围: daily（今日）、weekly（本周）、monthly（本月）
+    since:
+      - "daily"
+      - "weekly"
+      - "monthly"
+
+  # === GitHub Releases ===
+  # 监控指定仓库的最新版本发布
+  # 格式: "所有者/仓库名"
+  github_releases:
+    enabled: true
+    repos:
+      # 核心工具
+      - "anthropics/claude-code"
+      - "anomalyco/opencode"
+      - "openai/codex"
+      - "openclaw/openclaw"
+      # 生态
+      - "code-yeongyu/oh-my-opencode"
+      - "obra/superpowers"
+      - "Fission-AI/OpenSpec"
+      - "affaan-m/everything-claude-code"
+      # 竞品
+      - "Aider-AI/aider"
+      - "cline/cline"
+      - "continuedev/continue"
+      - "cursor/cursor"
+      - "stackblitz-labs/bolt.diy"
+      # 依赖
+      - "langchain-ai/langchain"
+      - "openai/openai-python"
+      - "oven-sh/bun"
+
+  # === Hacker News ===
+  # 抓取 Hacker News 热门帖子，并按关键词过滤
+  hackernews:
+    enabled: false
+    # 关键词列表（不区分大小写），标题中包含任一关键词即保留
+    # 留空 [] 表示不过滤，保留所有热门帖子
+    keywords:
+      - "AI"
+      - "Claude"
+      - "LLM"
+      - "GPT"
+      - "OpenAI"
+      - "Anthropic"
+      - "coding assistant"
+    # 最低分数，低于此分数的帖子会被过滤掉
+    # 设为 0 表示不限制
+    min_score: 50
+
+  # === Reddit ===
+  # 抓取指定 Reddit 子版块的热门帖子
+  reddit:
+    enabled: false
+    # 子版块名称列表（不需要加 r/ 前缀）
+    subreddits:
+      - "LocalLLaMA"      # 本地大模型社区
+      - "ClaudeAI"        # Claude AI 讨论区
+      - "programming"     # 编程综合
+
+  # === Web Search ===
+  # 通过搜索引擎抓取最新资讯
+  web_search:
+    enabled: true
+    # 搜索关键词列表，每个关键词会独立搜索
+    queries:
+      - "Claude Code plugins extensions"
+      - "OpenCode AI updates"
+      - "AI coding assistant news"
+
+# ------------------------------------------------------------
+# AI 设置（评论 + 翻译）
+# 支持配置多个 LLM 模型，评论和翻译时可选择不同模型
+# 多个模型的评论/翻译结果会共存，不会互相覆盖
+# ------------------------------------------------------------
+ai:
+  # 是否启用 AI 功能（评论 + 翻译），设为 false 则全部跳过
+  enabled: true
+  # 默认模型 ID（自动抓取时用这个模型生成评论）
+  # 必须是下方 models 中定义的某个 ID
+  default_model: "claude-haiku"
+  # AI 评论的系统提示词，你可以自定义评论风格
+  prompt: "你是一个科技行业分析师，用简洁的中文对以下热点信息做一句话点评，重点关注对 AI 开发者的影响。"
+
+  # 模型列表 — 可配置多个，每个模型有独立的 ID、接口地址和密钥
+  # 用户可以在 Web 界面选择用哪个模型进行评论或翻译
+  models:
+    # === Claude Haiku（快速、便宜，适合日常评论和翻译）===
+    # 来源: opencode claude-yunyi provider
+    claude-haiku:
+      name: "Claude Haiku 4.5"
+      # API 类型: "anthropic"（Claude 系列）或 "openai"（OpenAI 及兼容接口）
+      api_type: "anthropic"
+      # Anthropic 接口地址（注意：不要加 /v1 后缀，Python SDK 会自动添加）
+      base_url: "https://yunyi.rdzhvip.com/claude"
+      # API 密钥（也可通过环境变量 HOTPULSE_API_KEY_CLAUDE-HAIKU 设置）
+      api_key: "YOUR_API_KEY_HERE"
+      # 模型名称
+      model: "claude-haiku-4-5"
+
+    # === Claude Sonnet（更强的理解和分析能力）===
+    # 来源: opencode claude-yunyi provider
+    claude-sonnet:
+      name: "Claude Sonnet 4.5"
+      api_type: "anthropic"
+      base_url: "https://yunyi.rdzhvip.com/claude"
+      api_key: "YOUR_API_KEY_HERE"
+      model: "claude-sonnet-4-5"
+
+    # === OpenAI GPT-4o（已配置但未启用，需要时取消注释 api_key 行）===
+    # 来源: opencode auth.json OAuth token
+    # 注意: 这里使用的是 OpenAI OAuth access token，不是标准 API key
+    # 如果 token 过期，需要重新从 opencode auth.json 获取
+    # gpt-4o:
+    #   name: "GPT-4o"
+    #   api_type: "openai"
+    #   base_url: "https://api.openai.com/v1"
+    #   # OAuth access token（从 opencode auth.json 获取）
+    #   # 注意: 此 token 有过期时间，过期后需要更新
+    #   api_key: ""
+    #   model: "gpt-4o"
+    #
+    # gpt-4o-mini:
+    #   name: "GPT-4o Mini"
+    #   api_type: "openai"
+    #   base_url: "https://api.openai.com/v1"
+    #   api_key: ""
+    #   model: "gpt-4o-mini"
+
+# ------------------------------------------------------------
+# 报告设置
+# ------------------------------------------------------------
+report:
+  # 报告输出目录（相对于项目根目录）
+  output_dir: "./reports"
+  # 离线报告格式: markdown
+  format: "markdown"
+  # 历史报告保留天数，超过此天数的报告会被自动清理
+  # 设为 0 表示永不清理
+  keep_days: 0
+
+# 数据源展示顺序
+display_order:
+  - "github_releases"
+  - "github_trending_daily"
+  - "github_trending_weekly"
+  - "github_trending_monthly"
+  - "web_search"
+  - "hackernews"
+  - "reddit"
