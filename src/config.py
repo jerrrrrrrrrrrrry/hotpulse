@@ -61,6 +61,8 @@ class LLMModelConfig:
     api_type: str = "openai"
     base_url: str = "https://api.openai.com/v1"
     api_key: str = ""
+    auth_file: str = ""
+    auth_provider: str = "openai"
     model: str = "gpt-4o-mini"
 
 
@@ -69,7 +71,7 @@ class AIConfig:
     enabled: bool = True
     default_model: str = ""
     prompt: str = ""
-    models: list = field(default_factory=list)  # list of LLMModelConfig
+    models: list[LLMModelConfig] = field(default_factory=list)
 
 
 @dataclass
@@ -142,16 +144,30 @@ def load_config(path: str = "config.yaml") -> AppConfig:
                     api_type=str(model_data.get("api_type", "openai")),
                     base_url=str(model_data.get("base_url", "https://api.openai.com/v1")),
                     api_key=str(model_data.get("api_key", "")),
+                    auth_file=str(model_data.get("auth_file", "")),
+                    auth_provider=str(model_data.get("auth_provider", "openai")),
                     model=str(model_data.get("model", model_id)),
                 )
-                # 环境变量覆盖: HOTPULSE_API_KEY_{MODEL_ID} (大写)
-                env_key = os.getenv(f"HOTPULSE_API_KEY_{model_id.upper()}")
+                # 环境变量覆盖: HOTPULSE_API_KEY_{MODEL_ID} (大写，- 兼容为 _)
+                model_env_suffix = str(model_id).upper().replace("-", "_")
+                env_key = os.getenv(f"HOTPULSE_API_KEY_{model_env_suffix}") or os.getenv(
+                    f"HOTPULSE_API_KEY_{model_id.upper()}"
+                )
                 if env_key:
                     mc.api_key = env_key
+
+                # auth file 覆盖: HOTPULSE_AUTH_FILE_{MODEL_ID}
+                env_auth_file = os.getenv(f"HOTPULSE_AUTH_FILE_{model_env_suffix}") or os.getenv(
+                    f"HOTPULSE_AUTH_FILE_{model_id.upper()}"
+                )
+                if env_auth_file:
+                    mc.auth_file = env_auth_file
+
                 ai_models.append(mc)
 
-    # 通用环境变量覆盖默认模型的 api_key
+    # 通用环境变量覆盖默认模型配置
     env_api_key = os.getenv("HOTPULSE_API_KEY")
+    env_auth_file_default = os.getenv("HOTPULSE_AUTH_FILE")
 
     ai_config = AIConfig(
         enabled=bool(ai_data.get("enabled", True)),
@@ -160,11 +176,14 @@ def load_config(path: str = "config.yaml") -> AppConfig:
         models=ai_models,
     )
 
-    # 如果设了通用 HOTPULSE_API_KEY，给默认模型覆盖
-    if env_api_key and ai_config.default_model:
+    # 如果设了通用环境变量，给默认模型覆盖
+    if ai_config.default_model:
         for mc in ai_config.models:
-            if mc.id == ai_config.default_model and not mc.api_key:
-                mc.api_key = env_api_key
+            if mc.id == ai_config.default_model:
+                if env_api_key and not mc.api_key:
+                    mc.api_key = env_api_key
+                if env_auth_file_default and not mc.auth_file:
+                    mc.auth_file = env_auth_file_default
 
     config = AppConfig(
         schedule=ScheduleConfig(

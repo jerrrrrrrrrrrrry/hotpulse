@@ -27,7 +27,7 @@ class Commentator:
 
         mid = model_id or self.config.default_model
         mc = next((m for m in self.config.models if m.id == mid), None)
-        if not mc or not mc.api_key:
+        if not mc or not self.llm_client.has_credentials(mid):
             return items
 
         for i in range(0, len(items), BATCH_SIZE):
@@ -88,7 +88,7 @@ class Commentator:
 
         mid = model_id or self.config.default_model
         mc = next((m for m in self.config.models if m.id == mid), None)
-        if not mc or not mc.api_key:
+        if not mc or not self.llm_client.has_credentials(mid):
             return items
 
         # 过滤出尚未翻译的条目
@@ -214,7 +214,7 @@ class Commentator:
 
         mid = model_id or self.config.default_model
         mc = next((m for m in self.config.models if m.id == mid), None)
-        if not mc or not mc.api_key:
+        if not mc or not self.llm_client.has_credentials(mid):
             return item
 
         if mid in item.translations:
